@@ -146,6 +146,16 @@ pai reserve set --name "ian wiring check" --token ian-0412 --hours 3
 pai reserve clear --token ian-0412
 ```
 
+A campaign that is in the way can be paused instead of stopped:
+`pai-campaign pause <campaign.yaml> --reason "..."` lets the current run
+finish, then frees the DAQ and the GPUs until `pai-campaign resume`. While
+paused, `pai status` names who paused it and why, and `pai hardware` starts
+without `--during-campaign`. `pai status` also shows when the run in
+progress is expected to end, which is often the quicker answer. See the
+pai-workloads README for `pause --now`.
+
+`pai status --json` prints the same information for programs.
+
 The records live in the state folder: `/srv/pai/output/.pai/` on gamma2,
 `C:\ProgramData\pai\` on the lab PC, or `PAI_STATE_DIR`.
 
