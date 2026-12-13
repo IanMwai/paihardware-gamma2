@@ -108,6 +108,86 @@ timestamp appended; refused if it exists), which is how the gamma2 host tells
 the VM where to write; `--operator WHO` records who started the run in the
 manifest (default: `PAI_OPERATOR`, else your username).
 
+## One measurement at a time
+
+The DAQ takes one acquisition at a time: NI-DAQmx refuses a second
+analog-input task on the same device ("resource is reserved"), and the run
+that asks second fails, even when it is the 12th hour of a campaign. The GPUs
+offer no such protection (any number of processes can share a card, and its
+power then lands in the measurement), so check before you start anything on
+a GPU that is being measured.
+
+```bash
+pai status
+```
+
+```
+Measurement in progress: g2_research_v1_mixed_24h_20261202_101500 on GPU1,GPU2,GPU3,GPU4, started Wed 02 Dec 10:15 by pai (campaign gamma2-research).
+Reserved for campaign gamma2-research (pai, until about Thu 03 Dec 11:00).
+Please don't start pai hardware, or run jobs on the GPUs being measured, without asking first.
+```
+
+On gamma2 the same lines print at every SSH login (nothing prints while the
+machine is idle), so people who run their own Python scripts see them too.
+
+`pai hardware` refuses to start while another run holds the DAQ, naming the
+run, its GPUs, who started it and when, and exits with status 3. A record left
+by a run that died is ignored automatically, since the recorded process is
+gone.
+
+Campaigns (`pai-campaign`) hold a **reservation** for their whole length,
+cooldowns included, so a run cannot slip in between two campaign runs.
+During a reservation `pai hardware` refuses unless you add
+`--during-campaign`, which is for a deliberate test agreed with the campaign's
+owner. To reserve the machine by hand, for a long manual session:
+
+```bash
+pai reserve set --name "ian wiring check" --token ian-0412 --hours 3
+pai reserve clear --token ian-0412
+```
+
+The records live in the state folder: `/srv/pai/output/.pai/` on gamma2,
+`C:\ProgramData\pai\` on the lab PC, or `PAI_STATE_DIR`.
+
+During each run the NVML logger also records every compute process on the
+logged GPUs every 2 s (`nvml/compute_apps.csv`, summarised into the manifest
+as `nvml.gpu_processes`), so a foreign job that shared a measured GPU is
+visible afterwards and can be excluded from the dataset.
+
+## Finding runs: `pai runs list` and `pai runs summary`
+
+`pai runs list` sorts by the time in the run id, newest first, and by default
+shows a count per state, the runs that need attention (in progress, errored),
+and the 15 most recent:
+
+```
+151 runs: 1 in progress, 2 needs attention, 4 waiting for archive, 128 archived, 2 partial, 14 test
+
+Needs a look:
+  ...
+Most recent:
+  ...
+  ... 120 more: pai runs list --all   (or --state, --since, --match)
+```
+
+| option | shows |
+| --- | --- |
+| `--all` | every run |
+| `--state errored\|pending\|archived\|partial\|test\|running` | one state |
+| `--since 2026-11-13` | runs started on or after a date |
+| `--match research_v1` | runs whose name contains the text |
+| `--limit 30` | more recent runs in the default view |
+
+`pai runs summary` prints one line per campaign prefix (the first three
+`_`-separated parts of the name; `--parts` changes that):
+
+```
+  g2_research_v1                115 runs  (13 Nov - 03 Dec)  113 archived, 2 partial
+```
+
+Both print a warning first if Globus pushes are failing. `pai runs list |
+head` is fine: the CLI exits quietly when the pipe closes.
+
 
 ## View dashboard
 

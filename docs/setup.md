@@ -20,6 +20,10 @@ python -m venv .venv
 pip install -e .[hardware,archive,remote]
 ```
 
+Clone outside folders synced by iCloud, OneDrive or Dropbox (on a Mac,
+`~/Desktop` and `~/Documents` often are): cloud-only `.git` files make every
+git command fail.
+
 This installs the acquisition dependencies (`numpy`, `pyyaml`, `nidaqmx`), the
 Globus CLI for archiving, `paramiko` for the gamma NVML link, and creates the
 `pai` command. On machines without

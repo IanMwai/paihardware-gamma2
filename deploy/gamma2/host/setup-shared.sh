@@ -14,6 +14,8 @@
 #   * --vllm: /opt/vllm venv with vLLM, `vllm` on PATH (a ~3 GB install).
 #   * /srv/hf: one shared Hugging Face cache (HF_HOME) so a model is
 #     downloaded once; set for all logins in /etc/profile.d/pai.sh.
+#   * /etc/profile.d/pai-status.sh: a login banner naming any measurement or
+#     campaign in progress and any failing archive pushes (`pai status`).
 #   * --data-volume SIZE: carve a dedicated LVM volume for /srv/pai so runs can
 #     never fill the root disk again (that pauses the VM). Refuses while a run
 #     is in progress; stops smbd/GCP for the copy, then restarts them.
@@ -116,9 +118,13 @@ cat > /etc/profile.d/pai.sh <<'PROFILE'
 export HF_HOME=/srv/hf
 # Campaign logs where every lab member can see and resume them.
 export PAI_CAMPAIGN_LOGS=/srv/pai/output/.pai/campaigns
+# Active run lock, campaign reservation and archive health (`pai status`).
+export PAI_STATE_DIR=/srv/pai/output/.pai
 # Dashboard for the current run (any machine on the lab VPN): http://gamma2:8000/
 PROFILE
 chmod 644 /etc/profile.d/pai.sh
+# login banner: active measurement / campaign reservation / failing archive pushes
+install -m 644 "$PIPELINE/deploy/gamma2/host/pai-status.sh" /etc/profile.d/pai-status.sh
 # adopt models already downloaded into personal caches
 for d in /home/*/.cache/huggingface/hub/models--*; do
   [[ -d $d && ! -e $HF/hub/$(basename "$d") ]] || continue

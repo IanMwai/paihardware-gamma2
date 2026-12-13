@@ -89,11 +89,13 @@ You do not need your own Globus login to use the configured archive timer.
 | `pai devices` | Check that the VM can see the DAQ. |
 | `pai hardware --name NAME [--test] [-- CMD ...]` | Start a measurement, optionally around a workload. |
 | `pai stop latest` / `pai stop NAME` | Stop a run from another shell. |
-| `pai runs list` | Find a run and check its archive state. |
+| `pai status` | See whether someone is measuring before you start (also shown at login). |
+| `pai runs list` / `pai runs summary` | Recent runs and what needs a look; one line per campaign. `--all`, `--state`, `--match` for more. |
 | `pai archive status latest` | Check the Globus transfer and verification status. |
 | `pai archive push-ready` | Retry runs waiting to be archived. The timer also does this. |
 | `pai fetch NAME` | Retry collecting a run's NVML files. |
-| `pai runs delete NAME` | Remove a test run you no longer need. |
+| `pai runs delete NAME` / `pai runs clean --tests` | Remove a test run; list (then `--yes` to delete) old test and near-empty errored runs. |
+| `pai dataset index ARCHIVE --out DIR` | Build `index.csv` / `partial.csv` / `excluded.csv` from archived manifests. |
 | `pai dashboard latest [--replay]` | View a run live or replay it, if you need the dashboard. |
 | `vllm serve <model> --dtype half --max-model-len 4096 --port 8001` | Start an inference server. Port 8000 is reserved for the dashboard. |
 

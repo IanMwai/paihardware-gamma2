@@ -97,11 +97,14 @@ def _supervisor_command(cfg: VmConfig, action: str, payload: dict) -> str:
     return "powershell.exe -NoProfile -NonInteractive -EncodedCommand " + base64.b64encode(command.encode("utf-16le")).decode()
 
 
-def control(cfg: VmConfig, run_id: str, action: str, reason: str = "user_stop") -> dict:
+def control(cfg: VmConfig, run_id: str, action: str, reason: str = "user_stop",
+            timeout: float = 12.0) -> dict:
+    """Run one supervisor action in the VM. Status, heartbeat and stop must
+    answer fast (12 s); slow actions such as prune-spool pass a longer timeout."""
     command = _supervisor_command(cfg, "control", {"run_id": run_id, "action": action, "reason": reason})
     try:
         result = subprocess.run(_ssh(cfg, resolve_host(cfg)) + [command], capture_output=True,
-                                text=True, timeout=12)
+                                text=True, timeout=timeout)
         if result.returncode:
             raise VmUnavailable(result.stderr.strip() or "VM control failed")
         return json.loads(result.stdout.strip())

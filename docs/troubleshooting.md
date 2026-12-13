@@ -16,6 +16,12 @@ virtual environment and run `pip install -e '.[hardware]'`. If that error
 appears on Gamma 2's Linux host, first check the host's `PAI_VM_*` settings;
 the host should be starting acquisition in Windows.
 
+If `pai hardware` says **"Another measurement is using the DAQ"** or **"This
+machine is reserved by campaign …"**, someone else is measuring. Run
+`pai status`, and ask the person it names. Add `--during-campaign` only for a
+test the campaign's owner has agreed to. A record left by a crashed run is
+ignored automatically once its process is gone.
+
 ## Windows Rejects My SSH Key
 
 If `pai devices` or shared setup reports `Permission denied`, check access
@@ -53,11 +59,29 @@ retry with `pai fetch <run>`.
 Run `pai archive status <run>`. It reports whether the transfer is waiting,
 failed, or verified. A test run stays local by design.
 
-For a normal run marked local only, check `PAI_GLOBUS_LOCAL_ENDPOINT_ID`,
-the Globus CLI, and the archive account's login. On Gamma 2, ask the admin
-to check the shared timer's login. On a lab PC using your Windows profile,
-run `globus login` and then
-`globus session update globus.rc.fas.harvard.edu`.
+If `pai runs list` starts with "Globus pushes failing since …", the line
+under it is the fix. Nine times out of ten it is the FASRC session, which
+expires every few weeks while the login itself stays valid:
+
+```bash
+sudo -u pai -H globus session update globus.rc.fas.harvard.edu --no-local-server   # gamma2
+globus session update globus.rc.fas.harvard.edu                                    # lab PC, your profile
+```
+
+Run `globus login` only when the message says there are no credentials at
+all. For a normal run marked local only, also check
+`PAI_GLOBUS_LOCAL_ENDPOINT_ID` and that the Globus CLI is installed.
+
+An errored run that recorded a useful amount of data is archived as
+`partial`; one with only a few seconds of data stays local and is removed by
+`pai runs clean --errored`.
+
+## A Campaign Stopped During Spool Cleanup
+
+Older versions gave spool pruning the same 12 s timeout as every other VM
+command, so pruning a long run timed out and stopped the campaign. Pruning
+now has 30 minutes, and `pai-campaign` treats a failed cleanup as a warning
+and retries in the next cooldown. To catch up by hand: `pai runs prune-spool --all`.
 
 ## The Dashboard Is Empty or Stale
 

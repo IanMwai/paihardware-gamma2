@@ -14,7 +14,7 @@ A dataset release will select runs from this archive and put an index and
 derived files in a separate versioned directory, such as
 `/n/holylabs/lexie_lab/Lab/gpu_power_dataset/v0.1/`. Keeping releases separate
 means the same analysis can be rebuilt without rearranging the original data.
-The release contents below are planned; the index builder is still to come.
+`pai dataset index` (below) builds the index from the manifests.
 
 ## What a run carries (manifest v2)
 
@@ -33,6 +33,9 @@ Written by the acquisition at the start and completed at the end of the run:
 | `files` | every file in the run with size and SHA-256 (what Globus verifies) |
 | `run_kind`, `archive_status`, `archive` | `archive`/`test`; `ready_to_archive` → `transfer_pending` → `archived_verified`; Globus task and destination |
 | `manifest_version` | `2` for runs with the dataset fields; older runs have none |
+| `software` | `pipeline_commit` and `pipeline_dirty` (git state of this repo when the run started), `pipeline_version`, and `workload_version` when the launcher exports `PAI_WORKLOAD_VERSION` (`pai-campaign` does) |
+| `nvml.gpu_processes` | every compute process nvidia-smi saw on the logged GPUs during the run (GPU UUID, PID, name, first and last seen, peak memory), polled every 2 s; a process that is not the workload means someone else shared a measured GPU |
+| `partial` | only on errored runs kept as `run_kind: partial`: `recorded_seconds`, `valid_until` (end of the last closed chunk), `original_status`, `error`, `planned_seconds` |
 
 ## What a workload writes: `workload/meta.json`
 
@@ -72,6 +75,50 @@ the CSVs 3-5×; a 24 h run is roughly 30-50 GB on disk and in the archive, a
 10-minute characterization run under 1 GB. Every reader in the pipeline
 (stats, replay, the index builder) accepts `.csv` and `.csv.gz` alike.
 
+## Errored runs: partial or deleted
+
+An overrun, a refused DAQ or a crashed workload stops acquisition; it does
+not corrupt the chunks already closed. So `pai archive push-ready` triages
+errored and interrupted runs before pushing:
+
+- **Under 5 minutes of data, or under 5% of the planned length:** left
+  local, and `pai runs clean --errored` deletes them after a 7-day grace
+  period (it lists first; `--yes` deletes).
+- **Anything longer:** relabelled `run_kind: partial` with a `partial` block
+  in the manifest, then archived like any other run. `pai runs list` shows
+  them as `partial, 12.3 h of data`.
+
+A same-seed rerun replays the same requests, so the first hours of a failed
+run and of its successful rerun are a direct repeatability check.
+
+## Building the index: `pai dataset index`
+
+```bash
+pai dataset index /n/holylabs/lexie_lab/Lab/gpu_power_logs --out ~/gpu_power_dataset/v0.1
+```
+
+It reads every `<root>/*/manifest.json` (nothing else, so it is fast over
+the network mount) and writes three CSVs:
+
+| file | contents |
+| --- | --- |
+| `index.csv` | completed archive runs: machine, operator, times, sample rate, DAQ and NVML GPUs, GPU models, the workload keys from `meta.json`, power statistics, file count and bytes, the `gpu_processes` names, pipeline commit, workload version, and the SHA-256 of the manifest |
+| `partial.csv` | the same columns for partial runs, plus `recorded_seconds`, `valid_until`, `original_status`, `error` |
+| `excluded.csv` | every other folder with the reason: test run, `status error`, no readable manifest, or listed in the exclusions file |
+
+The exclusions file (`configs/dataset-exclusions.yaml` by default,
+`--exclusions` to change it) maps run ids to reasons, for runs that
+completed but should not be in a release:
+
+```yaml
+exclude:
+  g2_replay_qwen7b_azure2024_code_d1_24h_20261019_094253: "fleet rate against one GPU; saturated"
+```
+
+Check `gpu_process_names` before a release: a name other than the workload's
+(`python3`/`vllm` for the inference runs) means a foreign job ran on a
+measured GPU; add the run to the exclusions file with that reason.
+
 ## What Is Planned for the First Release
 
 `gpu_power_dataset/v0.1/`: an `index.csv` with one row per run (run id,
@@ -84,5 +131,5 @@ Parquet. The 10 kHz chunks stay in the archive, referenced by run id. The
 curated folder is what gets mirrored publicly later; the archive never
 leaves the lab.
 
-The index builder (`pai dataset index`) is the next piece of the pipeline
-and is written against real runs from the first campaign.
+`pai dataset index` produces the index; the datasheet and the derived
+Parquet files are the next pieces.

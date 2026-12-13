@@ -102,6 +102,24 @@ run both of these once, in their own terminal:
 If your pushes are skipped with a "Not logged in to Globus" message, you are
 in a Windows profile that has not completed these two steps.
 
+**The session expires; the login does not.** The `globus login` tokens last
+indefinitely. The FASRC session needs `globus session update
+globus.rc.fas.harvard.edu` again every few weeks, and that is almost always
+the fix when pushes start failing. The push code reads the Globus error and
+prints the exact command for the case it sees: session renewal, consent, or
+a real login.
+
+On gamma2 the archive login belongs to the `pai` service user, so the
+command is run as that user and without a local browser:
+
+```bash
+sudo -u pai -H globus session update globus.rc.fas.harvard.edu --no-local-server
+```
+
+`PAI_GLOBUS_CLI_PREFIX=sudo -u pai -H` in `.env` makes every printed hint
+include that prefix, and `PAI_GLOBUS_SESSION_DOMAIN` changes the domain if the
+archive ever moves.
+
 ### How a run flows to the archive
 
 `ready_to_archive` → `transfer_pending` (Globus task submitted) →
@@ -115,9 +133,32 @@ pai archive status output/<run_id>
 pai archive push-ready               # push every run that is ready_to_archive / push_failed
 ```
 
-`push-ready` is the unattended form (gamma2 runs it from a systemd timer):
-runs already pending, archived, in progress, or marked test are left alone,
-and a sweep with nothing to do exits 0.
+`push-ready` is the unattended form (gamma2 runs it from a systemd timer,
+the lab PC from a scheduled task): runs already pending, archived, in
+progress, or marked test are left alone, and a sweep with nothing to do
+exits 0. It also:
+
+- refreshes the status of pending transfers, so runs move to
+  `archived_verified` without anyone running `pai archive status`;
+- triages errored runs first: one with a useful amount of data becomes
+  `run_kind: partial` and is pushed, one that recorded almost nothing is
+  left for `pai runs clean` (see [dataset.md](dataset.md#errored-runs-partial-or-deleted));
+- stops after the first authentication failure instead of repeating the same
+  error for every waiting run;
+- records the outcome in `archive_health.json` in the state folder.
+
+### Seeing a failing sweep
+
+While pushes are failing, the reason, the time of the first failure and the
+fix appear above `pai runs list` and `pai runs summary`, in `pai status`,
+and (on gamma2) in the login banner:
+
+```
+Globus pushes failing since Fri 13 Nov 22:12: Globus needs the FASRC session renewed.
+  Fix: sudo -u pai -H globus session update globus.rc.fas.harvard.edu --no-local-server
+```
+
+The next successful sweep clears it.
 
 If you submit a run again, `pai` normally refuses it with "Run
 is already archived" (menu option 5 likewise reports rather than resubmits a
@@ -134,7 +175,7 @@ passes (`storage.globus.deadline_days`, default 7). The source endpoint must
 be online for files to transfer, so keep the local copy available. If a transfer is stuck or fails, `pai archive
 status` and the interactive menu print what is wrong in plain English and what
 to fix (e.g. "Globus Connect Personal is not running on this machine", "run:
-globus login"). A run is never cleanup-eligible until it is
+globus session update globus.rc.fas.harvard.edu"). A run is never cleanup-eligible until it is
 `archived_verified`, so a failed or pending push can never cost data.
 
 ### Manual fallback
@@ -174,4 +215,21 @@ default 14 days).
 pai archive cleanup output/<run_id>
 pai archive cleanup output/<run_id> --delete
 ```
+
+Test runs and errored runs are tidied separately. `pai runs clean` lists what
+it would delete and deletes only with `--yes`; it never touches archived,
+pending, partial or in-progress runs:
+
+```bash
+pai runs clean --tests --older-than 14      # test runs older than 14 days
+pai runs clean --errored                    # errored runs with under 5 min of data, older than 7 days
+pai runs clean --tests --errored --yes      # delete both
+```
+
+On gamma2, verified runs also leave a copy in the VM spool (`P:\pai-spool`).
+`pai runs prune-spool <run>` deletes one run's spool copy after re-checking
+it against the host copy, and `pai runs prune-spool --all` does every
+verified run in one pass (runs from before the supervisor are skipped with a
+note). Pruning re-hashes every chunk, so it has a 30-minute timeout rather
+than the 12 s used for other VM commands.
 

@@ -43,7 +43,9 @@ pai hardware --name resnet_sweep      # starts acquisition in the VM; prints run
 pai hardware --name resnet_sweep -- python train.py   # run the job on gamma2 with power + NVML bracketed around it
 pai hardware --name wiring_check --test              # test run: stays local, never archived
 pai stop latest                       # stop the current run from any other shell
-pai runs list                         # every run and its archive state
+pai status                            # is anyone measuring? (also printed at login)
+pai runs list                         # counts, runs needing a look, the 15 newest
+pai runs summary                      # one line per campaign
 pai dashboard latest                  # dashboard on the newest run (http://gamma2:8000/)
 pai dashboard <run> --replay          # play back a finished run
 pai archive status <run>              # where a run is on its way to the cluster
@@ -371,6 +373,65 @@ the dataset index is built from.
 `sudo -u pai` remains only for maintenance: `git pull` in the two repos under
 `/opt/pai`, `pip install -U` in their venvs, and the Globus login.
 
+## Administration
+
+### Accounts
+
+Give each person their own Linux account
+(`sudo bash deploy/gamma2/host/setup-shared.sh --users <name>`) rather than
+sharing `admin`. The manifest's `operator`, `pai status` and the refusals in
+`pai hardware` then name a person who can be asked.
+
+### Login banner
+
+`setup-shared.sh` installs `/etc/profile.d/pai-status.sh`, which runs
+`pai status --banner` (5 s timeout) for interactive logins. It prints the
+active run, the campaign reservation and any archive failure, and nothing
+when the machine is idle.
+
+### Talking to the VM from bash
+
+The VM's SSH shell is PowerShell. From bash, wrap the remote command in
+single quotes, chain with `;` rather than `&&`, and never put a backtick
+inside double quotes:
+
+```bash
+ssh daqwin 'Get-PSDrive P; Get-ChildItem P:\pai-spool | Measure-Object'
+```
+
+### The VM spool (P:)
+
+Chunks are written to `P:\pai-spool` in the VM first (`PAI_VM_SPOOL_ROOT` in
+the VM's `.env`), not C:, and copied to gamma2 as they close. Check space with
+`ssh daqwin 'Get-PSDrive P'`; the supervisor refuses a run that would not fit.
+To grow it:
+
+1. Shut Windows down from inside: `ssh daqwin 'shutdown /s /t 0'`
+   (`virsh shutdown` is ignored while someone is logged in).
+2. `sudo qemu-img resize <image> +300G` (`virsh domblklist daqwin` names the image).
+3. `virsh start daqwin`, then in an admin PowerShell:
+   `Resize-Partition -DriveLetter P -Size (Get-PartitionSupportedSize -DriveLetter P).SizeMax`.
+
+The disk was grown by 300 GB on 16 November 2026.
+
+### NVIDIA driver updates
+
+Unattended upgrades once installed a new driver under the running kernel
+module, and NVML failed until a reboot; mid-campaign that breaks NVML logging
+and the vLLM servers. Hold the packages:
+
+```bash
+sudo apt-mark hold $(dpkg -l | awk '/^ii/ && /nvidia/ {print $2}')
+```
+
+Update only between campaigns: `apt-mark unhold` the same list, upgrade,
+reboot, check `nvidia-smi` and `pai devices`, then hold again.
+
+### VM CPU pinning
+
+Record here whether the VM's vCPUs are pinned away from the workload cores
+(`virsh vcpuinfo daqwin`, `virsh vcpupin daqwin`). Not yet checked.
+
 ## How it differs from the 3.102 Windows machine
 
 * Nobody uses the Windows desktop. Start/stop is `pai` on gamma2; the
@@ -426,8 +487,13 @@ the dataset index is built from.
   in the VM. If false: `sudo systemctl status smbd` on gamma2, and in the VM
   confirm `AllowInsecureGuestAuth` is 1 and SMB signing is not required
   (setup-vm.ps1 sets both).
-* **Sweep timer pushes nothing** - `sudo -u pai -H .venv/bin/pai archive push-ready`
-  by hand prints the reason (usually `globus login` expired).
+* **Sweep timer pushes nothing** - `pai runs list` and the login banner show
+  the reason and the fix when the sweep is failing. By hand:
+  `sudo -u pai -H .venv/bin/pai archive push-ready`. It is almost always the
+  FASRC session: `sudo -u pai -H globus session update globus.rc.fas.harvard.edu --no-local-server`.
+* **`nvidia-smi`: "Failed to initialize NVML: Driver/library version
+  mismatch"** - the driver packages were upgraded under the running kernel
+  module. Reboot, then hold the packages (see [Administration](#administration)).
 
 ### Shared Setup Hangs With a PowerShell Error
 
