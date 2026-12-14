@@ -125,6 +125,11 @@ PROFILE
 chmod 644 /etc/profile.d/pai.sh
 # login banner: active measurement / campaign reservation / failing archive pushes
 install -m 644 "$PIPELINE/deploy/gamma2/host/pai-status.sh" /etc/profile.d/pai-status.sh
+# Samba binds to virbr0, which libvirt creates: make smbd wait for it at boot.
+install -d /etc/systemd/system/smbd.service.d
+install -m 644 "$PIPELINE/deploy/gamma2/host/smbd-wait-for-virbr0.conf" \
+  /etc/systemd/system/smbd.service.d/wait-for-virbr0.conf
+systemctl daemon-reload
 # adopt models already downloaded into personal caches
 for d in /home/*/.cache/huggingface/hub/models--*; do
   [[ -d $d && ! -e $HF/hub/$(basename "$d") ]] || continue

@@ -106,8 +106,15 @@ sudo mkdir -p /srv/pai/output && sudo chown -R pai:pai /srv/pai && sudo chmod 27
 sudo apt install samba
 sudo cp host/smb-pai.conf /etc/samba/smb-pai.conf
 echo 'include = /etc/samba/smb-pai.conf' | sudo tee -a /etc/samba/smb.conf
+sudo install -d /etc/systemd/system/smbd.service.d
+sudo install -m 644 host/smbd-wait-for-virbr0.conf /etc/systemd/system/smbd.service.d/wait-for-virbr0.conf
+sudo systemctl daemon-reload
 sudo systemctl restart smbd
 ```
+
+The drop-in makes smbd start after libvirt has created `virbr0`. Without it,
+smbd can start first after a reboot and listen on loopback only
+(`setup-shared.sh` installs it too).
 
 The share is guest-accessible but bound to `virbr0` only, so it is reachable
 solely from the VM subnet. Everything the VM writes becomes `pai:pai`,
@@ -483,6 +490,13 @@ Record here whether the VM's vCPUs are pinned away from the workload cores
   load side and `AI GND` on the supply side (single-ended, 80 mV/A). This is
   wiring, not software; NI MAX → Test Panels on `ai1` (RSE, ±10 V) reading
   ~10.8 V confirms it.
+* **Stopping a run hangs, and its run folder on gamma2 stays empty** - the VM
+  cannot reach the share, so the run sits in the VM's P: spool. Right after a
+  reboot this is almost always smbd having started before libvirt created
+  `virbr0`: `ss -ltn | grep :445` shows no `192.168.122.1:445`. Fix:
+  `sudo systemctl restart smbd`, and install the drop-in from the Samba step
+  above so it does not recur. The supervisor exports the spooled run once
+  the share is back.
 * **Share not reachable from the VM** - `Test-Path \\192.168.122.1\pai\output`
   in the VM. If false: `sudo systemctl status smbd` on gamma2, and in the VM
   confirm `AllowInsecureGuestAuth` is 1 and SMB signing is not required
