@@ -329,3 +329,48 @@ def test_legacy_recovery_requires_process_proof(tmp_path,monkeypatch,command):
         assert sup.recover('old_run')['state']=='interrupted'
         assert load_manifest(run)['status']=='interrupted'
         assert sup.read_json(run/'latest_status.json')['state']=='ERROR'
+
+
+def test_recovery_export_is_detached_from_the_ssh_session(tmp_path, monkeypatch):
+    """recover runs inside an SSH call; its exporter must outlive that call (13 Dec 2026)."""
+    spec = make_spec(tmp_path, monkeypatch, test=True)
+    session = sup.session_path(spec['run_id']); (session/'data').mkdir(parents=True)
+    sup.write_json(session/'spec.json', spec)
+    sup.write_json(session/'owner.json', {'supervisor': 11, 'worker': 12, 'exporter': 13})
+    sup.write_json(session/'data'/'manifest.json', {'status': 'running'})
+    monkeypatch.setattr(sup, 'pid_alive', lambda pid: False)
+    calls = []
+    monkeypatch.setattr(sup, 'detached', lambda args, log=None: calls.append((args, log)) or 4242)
+    monkeypatch.setattr(sup.subprocess, 'Popen', lambda *a, **k: pytest.fail('plain Popen dies with the SSH session'))
+    assert sup.recover(spec['run_id'])['state'] == 'interrupted'
+    (args, log), = calls
+    assert args[-3:] == ['export', str(session), str(tmp_path/'destination'/'test'/spec['run_id'])]
+    assert log == session/'worker.log'
+    assert sup.read_json(session/'owner.json') == {'exporter': 4242}
+    assert (session/'EXPORT').exists()
+
+
+def test_detached_uses_wmi_with_log_redirect_on_windows(monkeypatch, tmp_path):
+    seen = []
+    def run(cmd, **kw):
+        seen.append(cmd)
+        return SimpleNamespace(returncode=0, stdout='5150\n', stderr='')
+    monkeypatch.setattr(sup.subprocess, 'run', run)
+    pid = sup.detached(['python.exe', '-m', 'gpu_power_monitor.supervisor', 'export', 'a', 'b'],
+                       log=Path('P:/pai-spool/r/worker.log'), windows=True)
+    assert pid == 5150
+    script = seen[0][-1]
+    assert 'Invoke-CimMethod -ClassName Win32_Process' in script
+    assert 'cmd.exe /d /s /c' in script and 'worker.log' in script and '2>&1' in script
+
+
+def test_detached_on_posix_survives_and_logs(tmp_path):
+    log = tmp_path/'out.log'
+    pid = sup.detached([sys.executable, '-c', 'print("exported")'], log=log)
+    assert pid > 0
+    import time
+    for _ in range(100):
+        if log.exists() and 'exported' in log.read_text():
+            break
+        time.sleep(0.05)
+    assert 'exported' in log.read_text()

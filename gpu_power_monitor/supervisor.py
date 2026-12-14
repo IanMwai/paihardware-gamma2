@@ -403,11 +403,12 @@ def recover(run_id: str) -> dict:
         (session / "EXPORT").touch()
         cfg = load_config(Path(spec["config"]) if spec.get("config") else Path(__file__).resolve().parents[1]/"configs"/"default.yaml")
         destination = Path(cfg.storage.output_root)/("test" if spec.get("test") else "")/run_id
-        with open(session/"worker.log", "ab") as log:
-            proc = subprocess.Popen([sys.executable, "-u", "-m", "gpu_power_monitor.supervisor",
-                                     "export", str(session), str(destination)],
-                                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        write_json(session/"owner.json", {"exporter": proc.pid})
+        # Detached like a normal launch: recover runs inside an SSH session,
+        # and OpenSSH on Windows kills every process in the session's job when
+        # the connection closes, which killed this exporter at once before.
+        pid = detached([sys.executable, "-u", "-m", "gpu_power_monitor.supervisor",
+                        "export", str(session), str(destination)], log=session / "worker.log")
+        write_json(session/"owner.json", {"exporter": pid})
         write_json(session/"status.json", {"state": "interrupted", "worker_stopped": True,
                    "reason": "manual_recovery_after_process_exit", "storage_status": "pending"})
     return {"state": "interrupted", "worker_stopped": True, "reason": manifest["error"]}
@@ -496,6 +497,38 @@ def control(run_id: str, action: str, reason: str = "user_stop") -> dict:
     return state
 
 
+def detached(args: list[str], log: Path | None = None, windows: bool | None = None) -> int:
+    """Start a process that outlives the SSH session that asked for it; return its pid.
+
+    On Windows, OpenSSH puts each session's processes in a job object and
+    kills the job when the connection closes, so a plain Popen dies with the
+    SSH call. WMI creates the process outside that job. ``log`` collects its
+    output (through cmd.exe on Windows, since WMI cannot redirect).
+    """
+    if os.name == "nt" if windows is None else windows:
+        command = subprocess.list2cmdline(args)
+        if log is not None:
+            command = f'cmd.exe /d /s /c "{command} >> "{log}" 2>&1"'
+        def quote(value): return "'" + str(value).replace("'", "''") + "'"
+        ps = ("$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{"
+              f"CommandLine={quote(command)}; CurrentDirectory={quote(Path(__file__).resolve().parents[1])}"
+              "}; if ($r.ReturnValue -ne 0) { throw ('WMI process creation failed: '+$r.ReturnValue) }; "
+              "$r.ProcessId")
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
+                                capture_output=True, text=True, timeout=12)
+        if result.returncode:
+            raise RuntimeError(result.stderr or "cannot detach Windows process")
+        return int(result.stdout.strip().splitlines()[-1])
+    out = open(log, "ab") if log is not None else subprocess.DEVNULL
+    try:
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    finally:
+        if log is not None:
+            out.close()
+    return proc.pid
+
+
 def spawn(encoded: str) -> int:
     """Start outside OpenSSH's Windows job via WMI, then return immediately.
 
@@ -506,24 +539,8 @@ def spawn(encoded: str) -> int:
     session = session_path(spec["run_id"])
     if session.exists():
         raise RuntimeError("local session already exists")
-    command = subprocess.list2cmdline([sys.executable, "-u", "-m",
-                                      "gpu_power_monitor.supervisor", "launch", encoded])
-    if os.name == "nt":
-        def quote(value): return "'" + str(value).replace("'", "''") + "'"
-        ps = ("$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{"
-              f"CommandLine={quote(command)}; CurrentDirectory={quote(Path(__file__).resolve().parents[1])}"
-              "}; if ($r.ReturnValue -ne 0) { throw ('WMI process creation failed: '+$r.ReturnValue) }; "
-              "$r.ProcessId")
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
-                                capture_output=True, text=True, timeout=12)
-        if result.returncode:
-            raise RuntimeError(result.stderr or "cannot detach Windows supervisor")
-        print(result.stdout.strip(), flush=True)
-    else:
-        proc = subprocess.Popen([sys.executable, "-u", "-m", "gpu_power_monitor.supervisor", "launch", encoded],
-                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, start_new_session=True)
-        print(proc.pid, flush=True)
+    pid = detached([sys.executable, "-u", "-m", "gpu_power_monitor.supervisor", "launch", encoded])
+    print(pid, flush=True)
     return 0
 
 
