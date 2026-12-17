@@ -26,6 +26,7 @@ serves the dashboard, stops the run and archives it. Same commands, same menu.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import time
@@ -48,7 +49,34 @@ def _repo_root() -> Path:
 
 
 def _default_config() -> Path:
-    return _repo_root() / "configs" / "default.yaml"
+    """configs/default.yaml, unless PAI_CONFIG (env or .env) names another one.
+
+    A machine whose wiring differs from gamma2's (theta) sets e.g.
+    PAI_CONFIG=theta.yaml in the host's .env, so the menu and every command
+    use its channel map; in VM mode the name is passed on to the VM's clone.
+    """
+    from gpu_power_monitor.config import load_dotenv
+
+    load_dotenv()
+    name = os.environ.get("PAI_CONFIG", "").strip()
+    if not name:
+        return _repo_root() / "configs" / "default.yaml"
+    path = Path(name).expanduser()
+    if path.is_absolute():
+        return path
+    for candidate in (_repo_root() / "configs" / path, _repo_root() / path):
+        if candidate.is_file():
+            return candidate
+    return _repo_root() / "configs" / path
+
+
+def _default_port() -> int:
+    """Dashboard port: PAI_DASHBOARD_PORT (env or .env), else 8000."""
+    from gpu_power_monitor.config import load_dotenv
+
+    load_dotenv()
+    value = os.environ.get("PAI_DASHBOARD_PORT", "").strip()
+    return int(value) if value else 8000
 
 
 def _output_root() -> Path:
@@ -158,7 +186,7 @@ def run_dashboard(
     *,
     replay: bool = False,
     fullscreen: bool = False,
-    port: int = 8000,
+    port: int | None = None,
     open_browser: bool = True,
     config_path: Path | None = None,
     host: str | None = None,
@@ -166,6 +194,7 @@ def run_dashboard(
     from gpu_power_monitor.config import load_config
     from gpu_power_monitor.web import serve
 
+    port = port or _default_port()
     run_dir = _resolve_run(run_dir)
     if not run_dir.is_dir():
         print(f"[ERROR] No such run: {run_dir}")
@@ -810,7 +839,7 @@ def run_hardware(
     test: bool = False,
     gpus: str | None = None,
     nvml_gpus: str | None = None,
-    port: int = 8000,
+    port: int | None = None,
     config_path: Path | None = None,
     duration_sec: float | None = None,
     workload_seconds: float | None = None,
@@ -823,6 +852,7 @@ def run_hardware(
     import dataclasses
     import threading
     import math
+    port = port or _default_port()
     for value in (duration_sec, workload_seconds):
         if value is not None and (not math.isfinite(value) or value <= 0):
             print("[ERROR] Durations must be finite and positive.")
@@ -929,7 +959,7 @@ def _hardware_body(config, *, simulate, display, test, gpus, port, run_id, expli
         return _run_hardware_in_vm(
             config, display=display, test=test, gpus=gpus, port=port,
             run_id=run_id, explicit_dir=explicit_dir, workload=workload,
-            config_name=_vm_config_name(config_path), duration_sec=duration_sec,
+            config_name=_vm_config_name(config_path or _default_config()), duration_sec=duration_sec,
             workload_seconds=workload_seconds,
         )
 
@@ -1566,8 +1596,8 @@ def build_parser() -> argparse.ArgumentParser:
         '(e.g. "1", "GPU1,GPU3"). Default: all configured GPUs.',
     )
     p_hw.add_argument("--nvml-gpus", help="Physical NVML indices or UUIDs matching --gpus; requires telemetry.")
-    p_hw.add_argument("--port", type=int, default=8000, help="Dashboard port (with --display).")
-    p_hw.add_argument("--config", help="Config YAML (default: configs/default.yaml).")
+    p_hw.add_argument("--port", type=int, help="Dashboard port (with --display; default PAI_DASHBOARD_PORT, else 8000).")
+    p_hw.add_argument("--config", help="Config YAML (default: PAI_CONFIG, else configs/default.yaml).")
     p_hw.add_argument("--duration-sec", type=float, help="Finite acquisition duration, including VM mode.")
     p_hw.add_argument("--workload-seconds", type=float, help="Expected workload window; drain capped at 120 seconds.")
     p_hw.add_argument(
@@ -1607,7 +1637,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Address to serve on (default: display.host / PAI_DASHBOARD_HOST, normally this machine only; "
         "0.0.0.0 = reachable from the network).",
     )
-    p_dash.add_argument("--port", type=int, default=8000, help="Web dashboard port.")
+    p_dash.add_argument("--port", type=int, help="Web dashboard port (default PAI_DASHBOARD_PORT, else 8000).")
     p_dash.add_argument("--no-browser", action="store_true", help="Do not auto-open a browser.")
     p_dash.add_argument("--config", help="Config YAML (default: configs/default.yaml).")
 
