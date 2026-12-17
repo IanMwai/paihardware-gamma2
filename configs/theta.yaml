@@ -12,17 +12,25 @@ channels:
   terminal: "RSE"
   min_v: -0.5
   max_v: 3.5
-  # theta (2026-12): 2x A100 80GB PCIe + 2x L40S, wired by Bin with the same
-  # numbering as the legacy 4-GPU script (GPUn -> ai(2n-2) voltage, ai(2n-1)
-  # current). PROVISIONAL: which card sits on which pair, the shunt signs and
-  # the divider ratios are not yet verified on theta. The wiring check (one
-  # card loaded at a time) fixes the mapping and signs; a 12.18 V reference
-  # measurement replaces the placeholder voltage_scale values.
+  # theta (2026-12): 2x A100 80GB PCIe (nvidia-smi 0,1) + 2x L40S (2,3).
+  # Three cards are instrumented: A100 0 and both L40S (A100 1 is not tapped).
+  # Voltage taps are LEM LV20-P transducers on a +-15 V supply; current sensors
+  # on a separate board. Mapping found by the 2026-12-17 wiring check
+  # (theta_wiring_20261217_102418: one card loaded at a time):
+  #   GPU1 = nvidia-smi 0 (A100): V ai0 reads negative (LV20-P wired the other
+  #          way round, hence the negative scale). Its current input ai1 does
+  #          NOT follow the card (it dips ~0.04 V under every card's load), so
+  #          GPU1 power is not usable until the sensor is checked in person.
+  #   GPU2 = nvidia-smi 2 (L40S): V ai4 sags with this card; I ai5, +sign.
+  #   GPU3 = nvidia-smi 3 (L40S): V ai6 sags with this card; I ai3, +sign.
+  #   ai2 and ai7 are unconnected (they ghost the previous channel).
+  # 12.5 A/V current scaling cross-checks against NVML: a 314 W NVML step on
+  # an L40S showed as ~24 A x ~12.6 V = ~308 W on the DAQ.
+  # PROVISIONAL voltage_scale (4.65) until a reference measurement on the rail.
   gpus:
-    - { label: "GPU1", voltage: "ai0", current: "ai1", voltage_scale: 4.65, current_sign: 1 }
-    - { label: "GPU2", voltage: "ai2", current: "ai3", voltage_scale: 4.65, current_sign: 1 }
-    - { label: "GPU3", voltage: "ai4", current: "ai5", voltage_scale: 4.65, current_sign: 1 }
-    - { label: "GPU4", voltage: "ai6", current: "ai7", voltage_scale: 4.65, current_sign: 1 }
+    - { label: "GPU1", voltage: "ai0", current: "ai1", voltage_scale: -4.65, current_sign: 1 }
+    - { label: "GPU2", voltage: "ai4", current: "ai5", voltage_scale: 4.65, current_sign: 1 }
+    - { label: "GPU3", voltage: "ai6", current: "ai3", voltage_scale: 4.65, current_sign: 1 }
 
 scaling:
   # Shared 0.08 ohm shunt: scaled_current = raw * 12.5
