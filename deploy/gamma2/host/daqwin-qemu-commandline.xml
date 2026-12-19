@@ -18,6 +18,9 @@
       cgroup_controllers = [ "cpu", "cpuacct", "cpuset", "memory", "blkio" ]
       namespaces = [ ]
   and the udev rule 99-ni-usb-vm.rules.
+
+  Newer QEMU (theta, Ubuntu 24.04) refuses this old-style form with "No
+  'usb-bus' bus found"; use the JSON form in deploy/theta/ there.
 -->
 <domain type='kvm' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
   <!-- ... existing definition unchanged ... -->

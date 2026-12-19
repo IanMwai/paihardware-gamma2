@@ -72,6 +72,13 @@ Run `globus login` only when the message says there are no credentials at
 all. For a normal run marked local only, also check
 `PAI_GLOBUS_LOCAL_ENDPOINT_ID` and that the Globus CLI is installed.
 
+If a transfer stays active and `globus task event-list <task>` shows
+"MKD /n/holylabs/lexie_lab ... 500 Path not allowed", the FAS RC Globus
+collection is refusing the lab folder itself (this happened on both Gamma 2
+and theta on 18 December 2026). The runs stay on disk and the sweep keeps
+retrying, so nothing is lost. If it does not clear within a working day,
+open a ticket with FAS RC and quote the task ID.
+
 An errored run that recorded a useful amount of data is archived as
 `partial`; one with only a few seconds of data stays local and is removed by
 `pai runs clean --errored`.
@@ -96,7 +103,8 @@ the archive to verify, download the run, and work from the recorded files.
 ## Port 8000 Is Already in Use
 
 Choose an unused port with `--port <number>` on `pai dashboard` or
-`pai hardware --display`. The workload examples use port 8001 for vLLM, so
+`pai hardware --display`, or set `PAI_DASHBOARD_PORT` in `.env` to change the
+default for a machine (theta uses 8050). The workload examples use port 8001 for vLLM, so
 check that before choosing it for the dashboard.
 
 ## Acquisition Cannot Keep Up With the Hardware

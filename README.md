@@ -127,9 +127,10 @@ check its clock before starting another measurement.
 - [Running measurements](docs/running.md): GPU selection, workload logs, dashboard controls, and test runs.
 - [Archiving and access](docs/archiving.md): FASRC, Globus, transfer status, and local cleanup.
 - [Dataset files](docs/dataset.md): manifests, workload metadata, naming, and planned releases.
-- [Hardware](docs/hardware.md): wiring, calibration, and the GPU index map.
+- [Hardware](docs/hardware.md): wiring, calibration, and the GPU index map for each server.
 - [How the workflow works](docs/overview.md): where each part runs and how files move.
 - [Gamma 2 setup](docs/gamma2.md): rebuilding the VM, shared storage, and lab access.
+- [Theta setup](docs/theta.md): how theta differs from Gamma 2 and how it was built.
 - [Lab PC setup](docs/setup.md): the Windows setup this deployment builds on.
 - [Troubleshooting](docs/troubleshooting.md): what to check when a command fails.
 

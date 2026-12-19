@@ -1,0 +1,20 @@
+# /etc/systemd/system/globusconnectpersonal.service on theta
+# Globus Connect Personal for the pai service user. It shares /srv/pai and
+# /mnt/storage/pai read-only (~pai/.globusonline/lta/config-paths), which is
+# all the archive pushes need. /opt/pai/globusconnectpersonal links to the
+# unpacked release.
+[Unit]
+Description=Globus Connect Personal (pai)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pai
+Group=pai
+ExecStart=/opt/pai/globusconnectpersonal/globusconnectpersonal -start
+ExecStop=/opt/pai/globusconnectpersonal/globusconnectpersonal -stop
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

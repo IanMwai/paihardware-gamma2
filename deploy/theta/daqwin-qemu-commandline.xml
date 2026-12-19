@@ -1,0 +1,24 @@
+<!--
+  USB passthrough of the NI USB-6341 to the daqwin VM on theta (QEMU 8.2).
+
+  Same two devices as deploy/gamma2/host/daqwin-qemu-commandline.xml, written
+  as JSON. Newer QEMU creates old-style "-device usb-host,..." options before
+  the JSON -device options libvirt generates, so the DAQ would be created
+  before the USB controller and the VM refuses to start with
+  "No 'usb-bus' bus found for device 'usb-host'". In JSON form they are
+  created in order. vendorid 14627 = 0x3923 (NI); productid 29944 = 0x74f8
+  (bootloader identity), 29531 = 0x735b (running identity).
+
+  Apply with `EDITOR=nano virsh edit daqwin`: add the xmlns:qemu attribute to
+  the <domain> tag and this block before </domain>. The udev rule and the
+  qemu.conf settings are the same as on gamma2.
+-->
+<domain type='kvm' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
+  <!-- ... existing definition unchanged ... -->
+  <qemu:commandline>
+    <qemu:arg value='-device'/>
+    <qemu:arg value='{"driver":"usb-host","vendorid":14627,"productid":29944,"id":"ni-boot","bus":"usb.0"}'/>
+    <qemu:arg value='-device'/>
+    <qemu:arg value='{"driver":"usb-host","vendorid":14627,"productid":29531,"guest-reset":false,"id":"ni-run","bus":"usb.0"}'/>
+  </qemu:commandline>
+</domain>

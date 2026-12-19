@@ -4,6 +4,14 @@ Run these commands from Gamma 2 after you SSH in. For a first check, use
 `pai devices`, then `pai hardware --name g2_idle_1m --test -- sleep 60`.
 That records a minute of idle power without sending a test run to FASRC.
 
+## On theta
+
+The commands are the same on theta. Its `.env` makes `configs/theta.yaml`
+the default and moves the dashboard to port 8050. Only the two L40S cards
+give full power readings for now, so measure them with `--gpus 2,3` (or
+`2,3` at the menu's GPU prompt). NVML still logs all four cards. The
+[hardware guide](hardware.md#theta) has the details.
+
 ## Start acquisition
 
 If you prefer to choose from a menu, run:
