@@ -40,3 +40,17 @@ def test_port_flag_defaults_to_none_so_env_applies():
     parser = cli.build_parser()
     assert parser.parse_args(["hardware"]).port is None
     assert parser.parse_args(["hardware", "--port", "9001"]).port == 9001
+
+
+def test_unreadable_dotenv_is_skipped(monkeypatch, tmp_path):
+    from gpu_power_monitor import config
+
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / ".env").write_text("PAI_X_TEST=1\n")
+    locked.chmod(0)
+    try:
+        monkeypatch.chdir(tmp_path)
+        config.load_dotenv(locked / ".env")  # must not raise
+    finally:
+        locked.chmod(0o755)

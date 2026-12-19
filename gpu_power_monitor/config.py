@@ -261,9 +261,15 @@ def load_dotenv(path: str | Path | None = None) -> None:
         repo_root = Path(__file__).resolve().parent.parent
         candidates = [repo_root / ".env", Path.cwd() / ".env"]
     for env_path in candidates:
-        if not env_path.is_file():
+        # A directory this user cannot read (e.g. `sudo -u someone pai` from
+        # another person's home) must not crash pai: skip that candidate.
+        try:
+            if not env_path.is_file():
+                continue
+            text = env_path.read_text(encoding="utf-8")
+        except OSError:
             continue
-        for line in env_path.read_text(encoding="utf-8").splitlines():
+        for line in text.splitlines():
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
