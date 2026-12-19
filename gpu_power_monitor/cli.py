@@ -824,10 +824,15 @@ def run_devices(config_path: Path | None = None) -> int:
         except Exception:
             product = "?"
         print(f"  {device.name}  ({product})")
-    print(
-        "\nSet channels.device in configs/default.yaml to the name shown above "
-        "(currently 'Dev1')."
-    )
+    config_file = Path(config_path or _default_config())
+    configured = config.channels.device
+    if any(device.name == configured for device in devices):
+        print(f"\n{config_file.name} uses {configured}: matches.")
+    else:
+        print(
+            f"\nSet channels.device in configs/{config_file.name} to the name shown above "
+            f"(currently '{configured}')."
+        )
     return 0
 
 
